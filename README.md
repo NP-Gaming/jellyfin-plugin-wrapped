@@ -111,7 +111,7 @@ The project layout follows the official [jellyfin-plugin-template](https://githu
 
 ## How it was made
 
-This plugin was built mostly with AI coding tools (Claude). It is tested end to end on real Jellyfin 10.11 and 12.4 servers by `scripts/test.sh`, and all of the code is here to read.
+This plugin was built mostly with AI coding tools (Claude), the update v1.1.0.0 was also partially written with Google Gemini AI. It is tested end to end on real Jellyfin 10.11 and 12.4 servers by `scripts/test.sh`, and all of the code is here to read.
 
 ## License
 
