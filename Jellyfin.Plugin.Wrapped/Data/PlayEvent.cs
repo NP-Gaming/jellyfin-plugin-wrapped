@@ -43,4 +43,10 @@ public sealed class PlayEvent
     /// <summary>Gets or sets where this event came from. Not stored.</summary>
     [JsonIgnore]
     public string Source { get; set; } = "recorder";
+	
+	public string? DeviceName { get; set; }
+
+	public string? ClientName { get; set; }
+
+	public string? PlaybackMethod { get; set; }
 }

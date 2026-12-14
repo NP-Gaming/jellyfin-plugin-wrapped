@@ -35,7 +35,7 @@ public sealed class PlaybackReportingReader
         }
     }
 
-    /// <summary>Reads movie and episode plays between two local dates.</summary>
+    /// <summary>Reads movie, episode, and audio plays between two local dates.</summary>
     /// <param name="fromLocal">Start (inclusive).</param>
     /// <param name="toLocal">End (exclusive).</param>
     /// <returns>Events, or an empty list when the database is missing or unreadable.</returns>
@@ -54,8 +54,8 @@ public sealed class PlaybackReportingReader
             using var conn = new SqliteConnection(cs);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT DateCreated, UserId, ItemId, ItemType, ItemName, PlayDuration FROM PlaybackActivity "
-                + "WHERE DateCreated >= $from AND DateCreated < $to AND ItemType IN ('Movie','Episode')";
+            cmd.CommandText = "SELECT DateCreated, UserId, ItemId, ItemType, ItemName, PlayDuration, DeviceName, ClientName, PlaybackMethod FROM PlaybackActivity "
+                + "WHERE DateCreated >= $from AND DateCreated < $to AND ItemType IN ('Movie','Episode','Audio')";
             cmd.Parameters.AddWithValue("$from", fromLocal.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
             cmd.Parameters.AddWithValue("$to", toLocal.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
             using var r = cmd.ExecuteReader();
@@ -73,10 +73,20 @@ public sealed class PlaybackReportingReader
                     continue;
                 }
 
-                var seconds = r.IsDBNull(5) ? 0 : Convert.ToDouble(r.GetValue(5), CultureInfo.InvariantCulture);
-                if (seconds < 30)
+                double seconds;
+                var rawDuration = r.IsDBNull(5) ? null : r.GetValue(5)?.ToString();
+                if (string.IsNullOrWhiteSpace(rawDuration))
                 {
-                    continue;
+                    // Truly missing PlayDuration -> WrappedStatsService will look up runtime from library.
+                    seconds = -1;
+                }
+                else
+                {
+                    seconds = Convert.ToDouble(rawDuration, CultureInfo.InvariantCulture);
+                    if (seconds > 0 && seconds < 30)
+                    {
+                        continue;
+                    }
                 }
 
                 list.Add(new PlayEvent
@@ -87,6 +97,9 @@ public sealed class PlaybackReportingReader
                     Seconds = seconds,
                     Kind = r.IsDBNull(3) ? null : r.GetString(3),
                     Name = r.IsDBNull(4) ? null : r.GetString(4),
+                    DeviceName = r.IsDBNull(6) ? null : r.GetString(6),
+                    ClientName = r.IsDBNull(7) ? null : r.GetString(7),
+                    PlaybackMethod = r.IsDBNull(8) ? null : r.GetString(8),
                     Source = "playbackReporting"
                 });
             }

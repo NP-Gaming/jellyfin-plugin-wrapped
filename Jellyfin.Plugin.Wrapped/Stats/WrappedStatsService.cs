@@ -3,12 +3,14 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Jellyfin.Data;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Wrapped.Data;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -24,7 +26,11 @@ namespace Jellyfin.Plugin.Wrapped.Stats;
 /// </summary>
 public sealed class WrappedStatsService
 {
-    private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
+
+    private static readonly Regex EpisodeNameRx = new(
+        @"^(?<series>.+?)\s+-\s+s(?<season>\d+)e(?<ep>\d+)(?:\s+-\s+(?<title>.+))?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly ILibraryManager _library;
     private readonly IUserManager _users;
@@ -78,8 +84,14 @@ public sealed class WrappedStatsService
     /// <param name="includeUserBreakdown">Whether to list per user totals (admins only).</param>
     /// <returns>The stats.</returns>
     public WrappedStats GetStats(int year, Guid? userId, bool includeUserBreakdown)
+        => GetStatsInternal(year, userId, includeUserBreakdown, includePreviousYear: true);
+
+    private WrappedStats GetStatsInternal(int year, Guid? userId, bool includeUserBreakdown, bool includePreviousYear)
     {
-        var key = string.Create(CultureInfo.InvariantCulture, $"stats|{year}|{userId?.ToString("N") ?? "server"}|{includeUserBreakdown}");
+        var cfg = Config;
+        var key = string.Create(
+            CultureInfo.InvariantCulture,
+            $"stats|{year}|{userId?.ToString("N") ?? "server"}|{includeUserBreakdown}|{includePreviousYear}|{cfg.MinPlayPercent}|{cfg.EnableDurationCap}");
         if (_cache.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < CacheFor)
         {
             return (WrappedStats)hit.Value;
@@ -91,12 +103,29 @@ public sealed class WrappedStatsService
 
         var sources = new SortedSet<string>(StringComparer.Ordinal);
         var events = LoadEvents(year, users, sources);
-        var stats = Build(year, events, users, includeUserBreakdown);
+        var stats = Build(year, events, users, includeUserBreakdown, includeDevices: userId is not null);
         stats.Scope = userId is null ? "server" : "user";
         stats.UserId = userId?.ToString("N");
         stats.UserName = userId is null ? null : users.FirstOrDefault()?.Username;
         stats.Sources = sources.ToList();
         stats.Estimated = sources.Contains("userdata");
+
+        if (includePreviousYear && stats.Totals.Minutes > 0)
+        {
+            var prev = GetStatsInternal(year - 1, userId, includeUserBreakdown: false, includePreviousYear: false);
+            if (prev.Totals.Minutes > 0)
+            {
+                var delta = stats.Totals.Minutes - prev.Totals.Minutes;
+                var pct = (int)Math.Round(delta * 100.0 / prev.Totals.Minutes);
+                stats.PreviousYear = new YearComparison
+                {
+                    Year = year - 1,
+                    Minutes = prev.Totals.Minutes,
+                    DeltaMinutes = delta,
+                    PercentChange = pct
+                };
+            }
+        }
 
         _cache[key] = (DateTime.UtcNow, stats);
         return stats;
@@ -183,6 +212,100 @@ public sealed class WrappedStatsService
 
     private static int Minutes(double seconds) => (int)Math.Round(seconds / 60.0);
 
+    private static double CapMultiplier(double runtimeHours)
+        => Math.Max((10.0 - Math.Log10(runtimeHours / 2.0 + 1.0 / 60.0)) / 8.0, 1.05);
+
+    private static bool MatchesKind(BaseItem item, string? kind)
+    {
+        if (string.IsNullOrWhiteSpace(kind))
+        {
+            return item is Movie or Episode or Audio;
+        }
+
+        return kind.ToUpperInvariant() switch
+        {
+            "MOVIE" => item is Movie,
+            "EPISODE" => item is Episode,
+            "AUDIO" => item is Audio,
+            _ => false
+        };
+    }
+
+    private BaseItem? FindByNameFallback(PlayEvent e)
+    {
+        if (string.IsNullOrWhiteSpace(e.Name))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (string.Equals(e.Kind, "Episode", StringComparison.OrdinalIgnoreCase))
+            {
+                var match = EpisodeNameRx.Match(e.Name);
+                if (!match.Success)
+                {
+                    return null;
+                }
+
+                var seriesName = match.Groups["series"].Value.Trim();
+                int season = int.Parse(match.Groups["season"].Value, CultureInfo.InvariantCulture);
+                int epNum = int.Parse(match.Groups["ep"].Value, CultureInfo.InvariantCulture);
+
+                var series = _library.GetItemList(new InternalItemsQuery
+                {
+                    IncludeItemTypes = new[] { BaseItemKind.Series },
+                    Name = seriesName,
+                    Recursive = true,
+                    IsVirtualItem = false
+                }).FirstOrDefault();
+
+                if (series is null)
+                {
+                    return null;
+                }
+
+                return _library.GetItemList(new InternalItemsQuery
+                {
+                    IncludeItemTypes = new[] { BaseItemKind.Episode },
+                    AncestorIds = new[] { series.Id },
+                    ParentIndexNumber = season,
+                    IndexNumber = epNum,
+                    Recursive = true,
+                    IsVirtualItem = false
+                }).FirstOrDefault();
+            }
+
+            if (string.Equals(e.Kind, "Movie", StringComparison.OrdinalIgnoreCase))
+            {
+                return _library.GetItemList(new InternalItemsQuery
+                {
+                    IncludeItemTypes = new[] { BaseItemKind.Movie },
+                    Name = e.Name,
+                    Recursive = true,
+                    IsVirtualItem = false
+                }).FirstOrDefault();
+            }
+
+            if (string.Equals(e.Kind, "Audio", StringComparison.OrdinalIgnoreCase))
+            {
+                return _library.GetItemList(new InternalItemsQuery
+                {
+                    IncludeItemTypes = new[] { BaseItemKind.Audio },
+                    Name = e.Name,
+                    Recursive = true,
+                    IsVirtualItem = false
+                }).FirstOrDefault();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Fallback lookup failed for {Kind} {Name}", e.Kind, e.Name);
+        }
+
+        return null;
+    }
+
     private IEnumerable<(BaseItem Item, UserItemData Data)> PlayedItems(User user)
     {
         IReadOnlyList<BaseItem> items;
@@ -237,44 +360,45 @@ public sealed class WrappedStatsService
             }
         }
 
-        // Fill in from Jellyfin's own played flags: one viewing per title, dated by its last played date,
-        // for titles the richer sources above did not see.
-        var covered = events.Select(e => (e.UserId, e.ItemId)).ToHashSet();
-        foreach (var user in users)
+        // Only fall back to Jellyfin's own played flags when neither log source has events for this year.
+        if (events.Count == 0)
         {
-            foreach (var (item, data) in PlayedItems(user))
+            foreach (var user in users)
             {
-                if (data.LastPlayedDate is not DateTime d)
+                foreach (var (item, data) in PlayedItems(user))
                 {
-                    continue;
-                }
+                    if (data.LastPlayedDate is not DateTime d)
+                    {
+                        continue;
+                    }
 
-                var utc = AsUtc(d);
-                if (utc.ToLocalTime().Year != year || covered.Contains((user.Id, item.Id)))
-                {
-                    continue;
-                }
+                    var utc = AsUtc(d);
+                    if (utc.ToLocalTime().Year != year)
+                    {
+                        continue;
+                    }
 
-                var runtime = TimeSpan.FromTicks(item.RunTimeTicks ?? 0).TotalSeconds;
-                if (runtime < 60)
-                {
-                    continue;
-                }
+                    var runtime = TimeSpan.FromTicks(item.RunTimeTicks ?? 0).TotalSeconds;
+                    if (runtime < 60)
+                    {
+                        continue;
+                    }
 
-                var ep = item as Episode;
-                events.Add(new PlayEvent
-                {
-                    UserId = user.Id,
-                    ItemId = item.Id,
-                    DateUtc = utc,
-                    Seconds = runtime,
-                    Name = item.Name,
-                    Kind = item is Movie ? "Movie" : "Episode",
-                    SeriesId = ep?.SeriesId,
-                    SeriesName = ep?.SeriesName,
-                    Source = "userdata"
-                });
-                sources.Add("userdata");
+                    var ep = item as Episode;
+                    events.Add(new PlayEvent
+                    {
+                        UserId = user.Id,
+                        ItemId = item.Id,
+                        DateUtc = utc,
+                        Seconds = runtime,
+                        Name = item.Name,
+                        Kind = item is Movie ? "Movie" : "Episode",
+                        SeriesId = ep?.SeriesId,
+                        SeriesName = ep?.SeriesName,
+                        Source = "userdata"
+                    });
+                    sources.Add("userdata");
+                }
             }
         }
 
@@ -291,11 +415,20 @@ public sealed class WrappedStatsService
         BaseItem? item = null;
         try
         {
-            item = _library.GetItemById(e.ItemId);
+            var candidate = _library.GetItemById(e.ItemId);
+            if (candidate is not null && MatchesKind(candidate, e.Kind))
+            {
+                item = candidate;
+            }
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Item {Id} could not be loaded", e.ItemId);
+        }
+
+        if (item is null)
+        {
+            item = FindByNameFallback(e);
         }
 
         ItemMeta meta;
@@ -307,33 +440,108 @@ public sealed class WrappedStatsService
                 : ep.HasImage(ImageType.Primary, 0) ? ep.Id.ToString("N") : null;
             meta = new ItemMeta(
                 ep.Name ?? e.Name ?? "Episode",
-                false,
+                "Episode",
                 ep.SeriesId != Guid.Empty ? ep.SeriesId.ToString("N") : "name:" + (ep.SeriesName ?? e.SeriesName ?? ep.Name),
                 series?.Name ?? ep.SeriesName ?? e.SeriesName ?? "Unknown show",
                 genres,
                 series?.ProductionYear,
                 image,
-                EpisodeLabel(ep.ParentIndexNumber, ep.IndexNumber));
+                EpisodeLabel(ep.ParentIndexNumber, ep.IndexNumber),
+                TimeSpan.FromTicks(ep.RunTimeTicks ?? 0).TotalSeconds,
+                true,
+                Array.Empty<string>(),
+                null,
+                null);
         }
-        else if (item is not null)
+        else if (item is Audio au)
+        {
+            var album = au.ParentId != Guid.Empty ? _library.GetItemById(au.ParentId) : null;
+            string? image = album is not null && album.HasImage(ImageType.Primary, 0) ? album.Id.ToString("N")
+                : au.HasImage(ImageType.Primary, 0) ? au.Id.ToString("N") : null;
+
+            var credits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (au.Artists is not null)
+            {
+                foreach (var a in au.Artists)
+                {
+                    if (!string.IsNullOrWhiteSpace(a))
+                    {
+                        credits.Add(a.Trim());
+                    }
+                }
+            }
+
+            if (credits.Count == 0 && au.AlbumArtists is not null)
+            {
+                foreach (var a in au.AlbumArtists)
+                {
+                    if (!string.IsNullOrWhiteSpace(a))
+                    {
+                        credits.Add(a.Trim());
+                    }
+                }
+            }
+
+            try
+            {
+                foreach (var person in _library.GetPeople(au))
+                {
+                    if (person.Type == PersonKind.Composer && !string.IsNullOrWhiteSpace(person.Name))
+                    {
+                        credits.Add(person.Name.Trim());
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not load people for audio item {Id}", au.Id);
+            }
+
+            var albumName = album?.Name ?? au.Album;
+            var albumKey = album is not null ? album.Id.ToString("N")
+                : (!string.IsNullOrWhiteSpace(albumName) ? "album:" + albumName.Trim() : null);
+
+            meta = new ItemMeta(
+                au.Name ?? e.Name ?? "Track",
+                "Audio",
+                null,
+                null,
+                au.Genres ?? Array.Empty<string>(),
+                au.ProductionYear,
+                image,
+                null,
+                TimeSpan.FromTicks(au.RunTimeTicks ?? 0).TotalSeconds,
+                true,
+                credits.ToArray(),
+                albumKey,
+                string.IsNullOrWhiteSpace(albumName) ? null : albumName.Trim());
+        }
+        else if (item is Movie mv)
         {
             meta = new ItemMeta(
-                item.Name ?? e.Name ?? "Movie",
+                mv.Name ?? e.Name ?? "Movie",
+                "Movie",
+                null,
+                null,
+                mv.Genres ?? Array.Empty<string>(),
+                mv.ProductionYear,
+                mv.HasImage(ImageType.Primary, 0) ? mv.Id.ToString("N") : null,
+                null,
+                TimeSpan.FromTicks(mv.RunTimeTicks ?? 0).TotalSeconds,
                 true,
+                Array.Empty<string>(),
                 null,
-                null,
-                item.Genres ?? Array.Empty<string>(),
-                item.ProductionYear,
-                item.HasImage(ImageType.Primary, 0) ? item.Id.ToString("N") : null,
                 null);
         }
         else
         {
-            // The item is gone from the library. Keep what the history remembers.
-            bool isMovie = !string.Equals(e.Kind, "Episode", StringComparison.OrdinalIgnoreCase);
+            // The item is gone from the library (or type didn't match). Keep what the history remembers.
+            bool isAudio = string.Equals(e.Kind, "Audio", StringComparison.OrdinalIgnoreCase);
+            bool isEpisode = string.Equals(e.Kind, "Episode", StringComparison.OrdinalIgnoreCase);
+            string kind = isAudio ? "Audio" : (isEpisode ? "Episode" : "Movie");
             string? seriesName = e.SeriesName;
-            string name = e.Name ?? (isMovie ? "Movie" : "Episode");
-            if (!isMovie && seriesName is null && name.Contains(" - ", StringComparison.Ordinal))
+            string name = e.Name ?? kind;
+            if (isEpisode && seriesName is null && name.Contains(" - ", StringComparison.Ordinal))
             {
                 // Playback Reporting names episodes "Series - s01e02 - Title".
                 seriesName = name[..name.IndexOf(" - ", StringComparison.Ordinal)];
@@ -341,11 +549,16 @@ public sealed class WrappedStatsService
 
             meta = new ItemMeta(
                 name,
-                isMovie,
-                isMovie ? null : (e.SeriesId is Guid sid && sid != Guid.Empty ? sid.ToString("N") : "name:" + (seriesName ?? name)),
-                isMovie ? null : seriesName ?? "Unknown show",
+                kind,
+                isEpisode ? (e.SeriesId is Guid sid && sid != Guid.Empty ? sid.ToString("N") : "name:" + (seriesName ?? name)) : null,
+                isEpisode ? seriesName ?? "Unknown show" : null,
                 Array.Empty<string>(),
                 null,
+                null,
+                null,
+                0,
+                false,
+                Array.Empty<string>(),
                 null,
                 null);
         }
@@ -358,16 +571,94 @@ public sealed class WrappedStatsService
         => season is null && episode is null ? null
             : string.Create(CultureInfo.InvariantCulture, $"S{season ?? 1}E{episode ?? 0}");
 
-    private WrappedStats Build(int year, List<PlayEvent> events, IReadOnlyList<User> users, bool includeUserBreakdown)
+    private WrappedStats Build(int year, List<PlayEvent> events, IReadOnlyList<User> users, bool includeUserBreakdown, bool includeDevices)
     {
         var meta = new Dictionary<Guid, ItemMeta>();
+        var cfg = Config;
+        var minRatio = Math.Clamp(cfg.MinPlayPercent, 0, 100) / 100.0;
+        var enableCap = cfg.EnableDurationCap;
+
         var s = new WrappedStats
         {
             Year = year,
             GeneratedAt = DateTime.UtcNow,
         };
 
-        if (events.Count == 0)
+        events.Sort((a, b) => a.DateUtc.CompareTo(b.DateUtc));
+
+        // Track (UserId, ItemId, LocalDay) pairs that already have a real timed play (> 0s)
+        // so 0-second failed-start glitches on the same day aren't inflated to full runtime.
+        var daysWithTimedPlay = new HashSet<(Guid UserId, Guid ItemId, string Day)>();
+        foreach (var e in events)
+        {
+            if (e.Seconds > 0)
+            {
+                daysWithTimedPlay.Add((e.UserId, e.ItemId, Day(e.DateUtc.ToLocalTime())));
+            }
+        }
+
+        var backfilledZeroDays = new HashSet<(Guid UserId, Guid ItemId, string Day)>();
+        var videoEvents = new List<(PlayEvent Event, double Seconds, ItemMeta Meta)>();
+        var audioEvents = new List<(PlayEvent Event, double Seconds, ItemMeta Meta)>();
+
+        foreach (var e in events)
+        {
+            var m = Resolve(e, meta);
+            double seconds = e.Seconds;
+
+            if (seconds < 0)
+            {
+                // Truly missing (NULL) duration: look up runtime from matching library item; otherwise skip.
+                if (!m.MatchedLibraryItem || m.RuntimeSeconds <= 0)
+                {
+                    continue;
+                }
+
+                seconds = m.RuntimeSeconds;
+            }
+            else if (seconds == 0)
+            {
+                // Zero duration: only backfill once per (user, item, day) if there is no timed play for it that day.
+                var key = (e.UserId, e.ItemId, Day(e.DateUtc.ToLocalTime()));
+                if (!m.MatchedLibraryItem || m.RuntimeSeconds <= 0 || daysWithTimedPlay.Contains(key) || !backfilledZeroDays.Add(key))
+                {
+                    continue;
+                }
+
+                seconds = m.RuntimeSeconds;
+            }
+            else if (m.RuntimeSeconds > 0)
+            {
+                // Skip plays shorter than the configured minimum percentage of the item's runtime.
+                if (minRatio > 0 && seconds < m.RuntimeSeconds * minRatio)
+                {
+                    continue;
+                }
+
+                // Cap absurdly long playback reporting durations when enabled.
+                if (enableCap)
+                {
+                    var maxSeconds = m.RuntimeSeconds * CapMultiplier(m.RuntimeSeconds / 3600.0);
+                    seconds = Math.Min(seconds, maxSeconds);
+                }
+            }
+
+            if (m.IsAudio)
+            {
+                audioEvents.Add((e, seconds, m));
+            }
+            else
+            {
+                videoEvents.Add((e, seconds, m));
+            }
+        }
+
+        if (audioEvents.Count > 0)
+        {
+            s.Audio = BuildAudio(audioEvents);
+        }
+
+        if (videoEvents.Count == 0)
         {
             if (includeUserBreakdown)
             {
@@ -377,34 +668,47 @@ public sealed class WrappedStatsService
             return s;
         }
 
-        events.Sort((a, b) => a.DateUtc.CompareTo(b.DateUtc));
         double total = 0;
         var months = new double[12];
         var weekdays = new double[7];
-        var days = new Dictionary<string, (double Seconds, int Plays, List<PlayEvent> Events)>();
+        var hours = new double[24];
+        var days = new Dictionary<string, (double Seconds, int Plays, List<(PlayEvent Event, double Seconds, ItemMeta Meta)> Events)>();
         var movies = new Dictionary<Guid, (double Seconds, int Plays)>();
         var shows = new Dictionary<string, (double Seconds, HashSet<Guid> Episodes, ItemMeta Meta)>();
         var genres = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var devices = new Dictionary<string, (double Seconds, int Plays)>(StringComparer.OrdinalIgnoreCase);
         var episodeIds = new HashSet<Guid>();
 
-        foreach (var e in events)
+        foreach (var entry in videoEvents)
         {
-            var m = Resolve(e, meta);
+            var (e, seconds, m) = entry;
             var local = e.DateUtc.ToLocalTime();
-            total += e.Seconds;
-            months[local.Month - 1] += e.Seconds;
-            weekdays[(int)local.DayOfWeek] += e.Seconds;
+            total += seconds;
+            months[local.Month - 1] += seconds;
+            weekdays[(int)local.DayOfWeek] += seconds;
+            hours[local.Hour] += seconds;
 
             var dayKey = Day(local);
             days.TryGetValue(dayKey, out var day);
-            day.Events ??= new List<PlayEvent>();
-            day.Events.Add(e);
-            days[dayKey] = (day.Seconds + e.Seconds, day.Plays + 1, day.Events);
+            day.Events ??= new List<(PlayEvent, double, ItemMeta)>();
+            day.Events.Add(entry);
+            days[dayKey] = (day.Seconds + seconds, day.Plays + 1, day.Events);
+
+            if (includeDevices)
+            {
+                var devName = !string.IsNullOrWhiteSpace(e.DeviceName) ? e.DeviceName.Trim()
+                    : (!string.IsNullOrWhiteSpace(e.ClientName) ? e.ClientName.Trim() : null);
+                if (devName is not null)
+                {
+                    devices.TryGetValue(devName, out var dv);
+                    devices[devName] = (dv.Seconds + seconds, dv.Plays + 1);
+                }
+            }
 
             if (m.IsMovie)
             {
                 movies.TryGetValue(e.ItemId, out var mv);
-                movies[e.ItemId] = (mv.Seconds + e.Seconds, mv.Plays + 1);
+                movies[e.ItemId] = (mv.Seconds + seconds, mv.Plays + 1);
             }
             else
             {
@@ -416,12 +720,12 @@ public sealed class WrappedStatsService
                 }
 
                 sh.Episodes.Add(e.ItemId);
-                shows[sk] = (sh.Seconds + e.Seconds, sh.Episodes, sh.Meta.ImageId is null && m.ImageId is not null ? m : sh.Meta);
+                shows[sk] = (sh.Seconds + seconds, sh.Episodes, sh.Meta.ImageId is null && m.ImageId is not null ? m : sh.Meta);
             }
 
             if (m.Genres.Length > 0)
             {
-                var share = e.Seconds / m.Genres.Length;
+                var share = seconds / m.Genres.Length;
                 foreach (var g in m.Genres)
                 {
                     genres[g] = genres.GetValueOrDefault(g) + share;
@@ -432,13 +736,13 @@ public sealed class WrappedStatsService
         s.Totals = new Totals
         {
             Minutes = Minutes(total),
-            Plays = events.Count,
+            Plays = videoEvents.Count,
             Movies = movies.Count,
             Episodes = episodeIds.Count,
             Shows = shows.Count,
             Titles = movies.Count + shows.Count,
             DaysWatched = days.Count,
-            Viewers = events.Select(e => e.UserId).Distinct().Count()
+            Viewers = videoEvents.Select(x => x.Event.UserId).Distinct().Count()
         };
 
         s.TopMovies = movies
@@ -470,8 +774,25 @@ public sealed class WrappedStatsService
             .Select(kv => new GenreStat { Name = kv.Key, Minutes = Minutes(kv.Value), Share = genreTotal > 0 ? Math.Round(kv.Value / genreTotal, 4) : 0 })
             .ToList();
 
+        if (includeDevices && devices.Count > 0)
+        {
+            var devTotal = devices.Values.Sum(v => v.Seconds);
+            s.Devices = devices
+                .OrderByDescending(kv => kv.Value.Seconds).ThenByDescending(kv => kv.Value.Plays)
+                .Take(5)
+                .Select(kv => new DeviceStat
+                {
+                    Name = kv.Key,
+                    Minutes = Minutes(kv.Value.Seconds),
+                    Plays = kv.Value.Plays,
+                    Share = devTotal > 0 ? Math.Round(kv.Value.Seconds / devTotal, 4) : 0
+                })
+                .ToList();
+        }
+
         s.Months = months.Select(Minutes).ToArray();
         s.Weekdays = weekdays.Select(Minutes).ToArray();
+        s.Hours = hours.Select(Minutes).ToArray();
         var bm = Array.IndexOf(months, months.Max());
         s.BusiestMonth = new MonthStat { Month = bm + 1, Minutes = Minutes(months[bm]) };
 
@@ -482,17 +803,17 @@ public sealed class WrappedStatsService
             Minutes = Minutes(binge.Value.Seconds),
             Plays = binge.Value.Plays,
             Titles = binge.Value.Events
-                .GroupBy(e => meta[e.ItemId].IsMovie ? e.ItemId.ToString("N") : meta[e.ItemId].ShowKey!)
+                .GroupBy(x => x.Meta.IsMovie ? x.Event.ItemId.ToString("N") : x.Meta.ShowKey!)
                 .Select(g =>
                 {
-                    var m = meta[g.First().ItemId];
+                    var m = g.First().Meta;
                     return new TitleStat
                     {
                         Id = g.Key,
                         Name = m.IsMovie ? m.Name : m.SeriesName ?? m.Name,
                         Minutes = Minutes(g.Sum(x => x.Seconds)),
                         Plays = g.Count(),
-                        Episodes = m.IsMovie ? 0 : g.Select(x => x.ItemId).Distinct().Count(),
+                        Episodes = m.IsMovie ? 0 : g.Select(x => x.Event.ItemId).Distinct().Count(),
                         ImageId = m.ImageId
                     };
                 })
@@ -528,25 +849,25 @@ public sealed class WrappedStatsService
         s.Totals.StreakStart = Day(bestStart);
         s.Totals.StreakEnd = Day(bestEnd);
 
-        s.First = Moment(events[0], meta);
-        s.Last = Moment(events[^1], meta);
+        s.First = Moment(videoEvents[0].Event, videoEvents[0].Meta);
+        s.Last = Moment(videoEvents[^1].Event, videoEvents[^1].Meta);
 
         if (includeUserBreakdown)
         {
             s.Users = users.Select(u =>
             {
-                var mine = events.Where(e => e.UserId == u.Id).ToList();
+                var mine = videoEvents.Where(x => x.Event.UserId == u.Id).ToList();
                 var top = mine
-                    .GroupBy(e => meta[e.ItemId].IsMovie ? e.ItemId.ToString("N") : meta[e.ItemId].ShowKey!)
+                    .GroupBy(x => x.Meta.IsMovie ? x.Event.ItemId.ToString("N") : x.Meta.ShowKey!)
                     .OrderByDescending(g => g.Sum(x => x.Seconds))
                     .FirstOrDefault();
-                var topMeta = top is null ? null : meta[top.First().ItemId];
+                var topMeta = top?.First().Meta;
                 return new UserTotal
                 {
                     Id = u.Id.ToString("N"),
                     Name = u.Username,
-                    Minutes = Minutes(mine.Sum(e => e.Seconds)),
-                    Titles = mine.Select(e => meta[e.ItemId].IsMovie ? e.ItemId.ToString("N") : meta[e.ItemId].ShowKey!).Distinct().Count(),
+                    Minutes = Minutes(mine.Sum(x => x.Seconds)),
+                    Titles = mine.Select(x => x.Meta.IsMovie ? x.Event.ItemId.ToString("N") : x.Meta.ShowKey!).Distinct().Count(),
                     TopTitle = topMeta is null ? null : (topMeta.IsMovie ? topMeta.Name : topMeta.SeriesName),
                     TopImageId = topMeta?.ImageId,
                     HasImage = u.ProfileImage is not null
@@ -557,9 +878,81 @@ public sealed class WrappedStatsService
         return s;
     }
 
-    private static PlayMoment Moment(PlayEvent e, Dictionary<Guid, ItemMeta> meta)
+    private static AudioStats BuildAudio(List<(PlayEvent Event, double Seconds, ItemMeta Meta)> audioEvents)
     {
-        var m = meta[e.ItemId];
+        double total = 0;
+        var tracks = new Dictionary<Guid, (double Seconds, int Plays, ItemMeta Meta)>();
+        var artists = new Dictionary<string, (double Seconds, int Plays, string? ImageId)>(StringComparer.OrdinalIgnoreCase);
+        var albums = new Dictionary<string, (double Seconds, int Plays, string Name, int? Year, string? ImageId)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (e, seconds, m) in audioEvents)
+        {
+            total += seconds;
+            tracks.TryGetValue(e.ItemId, out var tr);
+            tracks[e.ItemId] = (tr.Seconds + seconds, tr.Plays + 1, tr.Meta ?? m);
+
+            if (m.Artists.Length > 0)
+            {
+                var share = seconds / m.Artists.Length;
+                foreach (var name in m.Artists)
+                {
+                    artists.TryGetValue(name, out var ar);
+                    artists[name] = (ar.Seconds + share, ar.Plays + 1, ar.ImageId ?? m.ImageId);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(m.AlbumKey) && !string.IsNullOrWhiteSpace(m.AlbumName))
+            {
+                albums.TryGetValue(m.AlbumKey, out var al);
+                albums[m.AlbumKey] = (al.Seconds + seconds, al.Plays + 1, al.Name ?? m.AlbumName, al.Year ?? m.Year, al.ImageId ?? m.ImageId);
+            }
+        }
+
+        return new AudioStats
+        {
+            Minutes = Minutes(total),
+            Plays = audioEvents.Count,
+            Tracks = tracks.Count,
+            TopTracks = tracks
+                .OrderByDescending(kv => kv.Value.Seconds).ThenByDescending(kv => kv.Value.Plays)
+                .Take(5)
+                .Select(kv => new TitleStat
+                {
+                    Id = kv.Key.ToString("N"),
+                    Name = kv.Value.Meta.Name,
+                    Year = kv.Value.Meta.Year,
+                    Minutes = Minutes(kv.Value.Seconds),
+                    Plays = kv.Value.Plays,
+                    ImageId = kv.Value.Meta.ImageId
+                }).ToList(),
+            TopArtists = artists
+                .OrderByDescending(kv => kv.Value.Seconds).ThenByDescending(kv => kv.Value.Plays)
+                .Take(5)
+                .Select(kv => new TitleStat
+                {
+                    Id = "artist:" + kv.Key,
+                    Name = kv.Key,
+                    Minutes = Minutes(kv.Value.Seconds),
+                    Plays = kv.Value.Plays,
+                    ImageId = kv.Value.ImageId
+                }).ToList(),
+            TopAlbums = albums
+                .OrderByDescending(kv => kv.Value.Seconds).ThenByDescending(kv => kv.Value.Plays)
+                .Take(5)
+                .Select(kv => new TitleStat
+                {
+                    Id = kv.Key,
+                    Name = kv.Value.Name,
+                    Year = kv.Value.Year,
+                    Minutes = Minutes(kv.Value.Seconds),
+                    Plays = kv.Value.Plays,
+                    ImageId = kv.Value.ImageId
+                }).ToList()
+        };
+    }
+
+    private static PlayMoment Moment(PlayEvent e, ItemMeta m)
+    {
         return new PlayMoment
         {
             Name = m.IsMovie ? m.Name : (m.SeriesName ?? m.Name),
@@ -573,11 +966,21 @@ public sealed class WrappedStatsService
 
     private sealed record ItemMeta(
         string Name,
-        bool IsMovie,
+        string Kind,
         string? ShowKey,
         string? SeriesName,
         string[] Genres,
         int? Year,
         string? ImageId,
-        string? EpisodeLabel);
+        string? EpisodeLabel,
+        double RuntimeSeconds,
+        bool MatchedLibraryItem,
+        string[] Artists,
+        string? AlbumKey,
+        string? AlbumName)
+    {
+        public bool IsMovie => string.Equals(Kind, "Movie", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsAudio => string.Equals(Kind, "Audio", StringComparison.OrdinalIgnoreCase);
+    }
 }

@@ -52,6 +52,18 @@
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">Reads the Playback Reporting plugin's database (read only) for years it covers. Without either log, Wrapped estimates from what was marked as played.</div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableDurationCap" type="checkbox" is="emby-checkbox" />
+                                <span>Limit absurdly long play durations</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Caps individual play durations relative to the item's actual runtime so stuck or paused sessions do not inflate totals.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MinPlayPercent">Minimum playtime (%)</label>
+                            <input id="MinPlayPercent" name="MinPlayPercent" type="number" is="emby-input" min="0" max="100" step="1" />
+                            <div class="fieldDescription">Plays shorter than this percentage of the item's runtime are ignored (0 to 100, default 10).</div>
+                        </div>
                     </div>
 
                     <div>
@@ -91,6 +103,8 @@
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         fields.forEach(function (f) { page.querySelector('#' + f).checked = !!config[f]; });
+                        page.querySelector('#EnableDurationCap').checked = config.EnableDurationCap !== false;
+                        page.querySelector('#MinPlayPercent').value = config.MinPlayPercent != null ? config.MinPlayPercent : 10;
                         Dashboard.hideLoadingMsg();
                     });
                 });
@@ -100,6 +114,9 @@
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         fields.forEach(function (f) { config[f] = page.querySelector('#' + f).checked; });
+                        config.EnableDurationCap = page.querySelector('#EnableDurationCap').checked;
+                        var minPct = parseInt(page.querySelector('#MinPlayPercent').value, 10);
+                        config.MinPlayPercent = isNaN(minPct) ? 10 : Math.max(0, Math.min(100, minPct));
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
                             var frame = page.querySelector('#wrappedPreview');

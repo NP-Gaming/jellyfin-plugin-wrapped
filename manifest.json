@@ -2,27 +2,43 @@
   {
     "guid": "129f5b55-3254-45f8-8004-ace44485df26",
     "name": "Wrapped",
-    "description": "A year in review for every user and for the whole server: hours watched, top movies and shows, top genres, the busiest month, the longest binge day, and share cards drawn right in the browser. Nothing leaves the server.",
+    "description": "A year in review for every user and for the whole server: hours watched, top movies and shows, top genres, watching rhythm, music stats, the busiest month, the longest binge day, and share cards drawn right in the browser. Nothing leaves the server.",
     "overview": "A year in review for your Jellyfin server",
     "owner": "Wrapped contributors",
     "category": "General",
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "Configurable duration cap and minimum playtime filter, missing-duration library fallback with name lookup, Music section (top tracks, artists & composers, top albums), Time of Day rhythm card, year-over-year comparison, Download All button, and 1-hour stats cache.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/loponai/jellyfin-plugin-wrapped/releases/download/v1.1.0.0/wrapped_12.0.0.0_1.1.0.0.zip",
+        "checksum": "736f43d2d8de8771630def0447a8c8ec",
+        "timestamp": "2026-12-14T23:11:00Z"
+      },
+      {
+        "version": "1.1.0.0",
+        "changelog": "Configurable duration cap and minimum playtime filter, missing-duration library fallback with name lookup, Music section (top tracks, artists & composers, top albums), Time of Day rhythm card, year-over-year comparison, Download All button, and 1-hour stats cache. Built for Jellyfin 10.11.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/loponai/jellyfin-plugin-wrapped/releases/download/v1.1.0.0/wrapped_10.11.0.0_1.1.0.0.zip",
+        "checksum": "6ed47ab5842eb2dfc316f2ea14a68020",
+        "timestamp": "2026-12-14T23:11:00Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "First release.",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/loponai/jellyfin-plugin-wrapped/releases/download/v1.0.0.0/wrapped_12.0.0.0_1.0.0.0.zip",
-        "checksum": "b0d4546a5e938e591e861e84249764fe",
-        "timestamp": "2026-12-11T05:19:53Z"
+        "checksum": "81dd9dd4af789e99da025855de9796d2",
+        "timestamp": "2026-12-14T22:15:15Z"
       },
       {
         "version": "1.0.0.0",
         "changelog": "First release, built for Jellyfin 10.11.",
         "targetAbi": "10.11.0.0",
         "sourceUrl": "https://github.com/loponai/jellyfin-plugin-wrapped/releases/download/v1.0.0.0/wrapped_10.11.0.0_1.0.0.0.zip",
-        "checksum": "76aecbd5d4771b51e1f2f58c571e3bcd",
-        "timestamp": "2026-12-11T05:19:53Z"
+        "checksum": "c67bf758db3fb4526309b83bd7d11b95",
+        "timestamp": "2026-12-14T22:15:15Z"
       }
     ]
   }

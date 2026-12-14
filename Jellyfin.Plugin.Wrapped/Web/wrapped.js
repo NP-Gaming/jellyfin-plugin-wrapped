@@ -35,7 +35,7 @@
   }
 
   function api(path) {
-    var auth = 'MediaBrowser Client="Wrapped", Device="Browser", DeviceId="' + deviceId() + '", Version="1.0.0", Token="' + state.token + '"';
+    var auth = 'MediaBrowser Client="Wrapped", Device="Browser", DeviceId="' + deviceId() + '", Version="1.1.0.0", Token="' + state.token + '"';
     return fetch(BASE + path, { headers: { Authorization: auth, Accept: 'application/json' }, credentials: 'same-origin' }).then(function (r) {
       if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
       return r.json();
@@ -105,11 +105,12 @@
 
   function drawHero(st) {
     var t = st.totals;
+    var hasAudio = !!(st.audio && st.audio.minutes > 0);
     var server = st.scope === 'server';
     var self = !server && st.userId === state.me.userId;
     var hero = $('hero');
 
-    if (!t.minutes) {
+    if (!t.minutes && !hasAudio) {
       var other = state.me.years.filter(function (y) { return y !== st.year; });
       var tip = server
         ? 'Nobody has finished anything here in ' + st.year + ' yet. Once people start watching, this page fills itself in.'
@@ -125,19 +126,28 @@
       return;
     }
 
-    var hv = C.hoursValue(t.minutes);
+    var hv = C.hoursValue(t.minutes || (hasAudio ? st.audio.minutes : 0));
     var title = server
       ? esc(st.serverName || 'This server') + '<br><span class="grad">' + st.year + ' Wrapped</span>'
       : (self ? 'Your <span class="grad">' + st.year + '</span> on ' + esc(st.serverName || 'Jellyfin')
               : esc(st.userName) + '’s <span class="grad">' + st.year + '</span>');
-    var stats = [
-      [num(t.titles), t.titles === 1 ? 'title' : 'titles'],
-      [num(t.movies), t.movies === 1 ? 'movie' : 'movies'],
-      [num(t.episodes), t.episodes === 1 ? 'episode' : 'episodes'],
-      [num(t.daysWatched), t.daysWatched === 1 ? 'day with something on' : 'days with something on']
-    ];
-    if (server) stats.push([num(t.viewers), t.viewers === 1 ? 'viewer' : 'viewers']);
-    else if (t.longestStreakDays > 1) stats.push([num(t.longestStreakDays), 'day streak']);
+    var stats = [];
+    if (t.minutes) {
+      stats.push(
+        [num(t.titles), t.titles === 1 ? 'title' : 'titles'],
+        [num(t.movies), t.movies === 1 ? 'movie' : 'movies'],
+        [num(t.episodes), t.episodes === 1 ? 'episode' : 'episodes'],
+        [num(t.daysWatched), t.daysWatched === 1 ? 'day with something on' : 'days with something on']
+      );
+      if (server) stats.push([num(t.viewers), t.viewers === 1 ? 'viewer' : 'viewers']);
+      else if (t.longestStreakDays > 1) stats.push([num(t.longestStreakDays), 'day streak']);
+    }
+    if (hasAudio) {
+      stats.push(
+        [num(st.audio.tracks), st.audio.tracks === 1 ? 'track' : 'tracks'],
+        [num(st.audio.plays), st.audio.plays === 1 ? 'song play' : 'song plays']
+      );
+    }
 
     var hl = [];
     var tm = st.topMovies[0], ts = st.topShows[0], tg = st.topGenres[0];
@@ -148,11 +158,21 @@
     if (st.bingeDay) hl.push(['Longest binge', C.longDate(st.bingeDay.date), C.duration(st.bingeDay.minutes) + ' in one day', st.bingeDay.titles[0] && st.bingeDay.titles[0].imageId]);
     if (st.first) hl.push(['First watch', st.first.seriesName || st.first.name, C.shortDate(st.first.date), st.first.imageId]);
     if (server && st.users && st.users[0] && st.users[0].minutes) hl.push(['Top viewer', st.users[0].name, C.duration(st.users[0].minutes), st.users[0].topImageId]);
+    if (hasAudio) {
+      var topTrack = st.audio.topTracks && st.audio.topTracks[0];
+      var topArtist = st.audio.topArtists && st.audio.topArtists[0];
+      hl.push(['Music', C.duration(st.audio.minutes), topTrack ? 'Top track: ' + topTrack.name : num(st.audio.plays) + ' plays', topTrack && topTrack.imageId]);
+      if (topArtist) hl.push(['Top artist', topArtist.name, C.duration(topArtist.minutes) + ' · ' + topArtist.plays + (topArtist.plays === 1 ? ' play' : ' plays'), topArtist.imageId]);
+    }
+
+    var bigUnit = t.minutes
+      ? hv.unit + ' watched' + (server ? ' together' : '')
+      : hv.unit + ' listened' + (server ? ' together' : '');
 
     hero.innerHTML =
       '<p class="kicker">' + (server ? 'Everyone together' : 'Year in review') + '</p>' +
       '<h1>' + title + '</h1>' +
-      '<div class="bigrow"><div class="big grad">' + esc(hv.value) + '</div><div class="big-unit">' + hv.unit + ' watched' + (server ? ' together' : '') + '</div></div>' +
+      '<div class="bigrow"><div class="big grad">' + esc(hv.value) + '</div><div class="big-unit">' + bigUnit + '</div></div>' +
       '<div class="stats">' + stats.map(function (s) { return '<div class="stat"><b>' + s[0] + '</b><span>' + s[1] + '</span></div>'; }).join('') + '</div>' +
       '<div class="highlights">' + hl.map(function (h) {
         var pic = h[3] ? '<img loading="lazy" alt="" src="' + esc(imageUrl(h[3], 160)) + '">' : '<div class="ph">' + esc(String(h[1]).charAt(0)) + '</div>';
@@ -213,6 +233,27 @@
     if (btn) btn.disabled = true;
     return C.render(card, fmt, 1, state.info).then(function (cv) { return C.download(cv, fileName(card, fmt)); })
       .finally(function () { if (btn) btn.disabled = false; });
+  }
+
+  var dlAllBtn = $('dlAll');
+  if (dlAllBtn) {
+    dlAllBtn.addEventListener('click', function () {
+      if (!state.cards.length) return;
+      var total = state.cards.length;
+      dlAllBtn.disabled = true;
+      var orig = dlAllBtn.textContent;
+      state.cards.reduce(function (p, c, i) {
+        return p.then(function () {
+          dlAllBtn.textContent = 'Downloading ' + (i + 1) + '/' + total + '…';
+          return downloadCard(i, state.fmt, null).then(function () {
+            return new Promise(function (res) { setTimeout(res, 250); });
+          });
+        });
+      }, Promise.resolve()).finally(function () {
+        dlAllBtn.textContent = orig;
+        dlAllBtn.disabled = false;
+      });
+    });
   }
 
   $('cards').addEventListener('click', function (e) {
@@ -284,7 +325,7 @@
       if (st.estimated) notes.push('Some times are estimated from what was marked as played, because there is no full playback history for those titles. Watching from now on is counted exactly.');
       if (st.sources && st.sources.indexOf('playbackReporting') >= 0) notes.push('Includes history from the Playback Reporting plugin.');
       $('note').textContent = notes.join(' ');
-      $('note').hidden = !notes.length || !st.totals.minutes;
+      $('note').hidden = !notes.length || (!st.totals.minutes && !(st.audio && st.audio.minutes));
       document.body.setAttribute('data-ready', String(load));
     }).catch(function (e) {
       if (load !== state.load) return;

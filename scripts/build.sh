@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SDK_IMAGE="${SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0}"
-VERSION="${VERSION:-1.0.0.0}"
+VERSION="${VERSION:-1.1.0.0}"
 mkdir -p artifacts
 docker run --rm -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 -e NUGET_PACKAGES=/nuget \
   -v "$PWD":/src -w /src -v jfw-nuget:/nuget "$SDK_IMAGE" sh -c "

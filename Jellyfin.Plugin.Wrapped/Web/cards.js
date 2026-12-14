@@ -348,44 +348,51 @@
   // ------------------------------------------------------------------ card definitions
   function buildCards(st, info) {
     var t = st.totals || {};
+    var hasAudio = !!(st.audio && st.audio.minutes > 0);
     var we = info.voice === 'we';
     var I = we ? 'We' : 'I', my = we ? 'Our' : 'My';
     var cards = [];
-    if (!t.minutes) return cards;
-    var hv = hoursValue(t.minutes);
+    if (!t.minutes && !hasAudio) return cards;
+    var hv = hoursValue(t.minutes || 0);
 
-    cards.push({
-      id: 'time', title: 'Time watched',
-      kicker: we ? 'Together we watched' : 'This year I watched',
-      headline: null,
-      images: [],
-      content: function (ctx, r, imgs, theme, fmt) {
-        var sub = plural(t.titles, 'title', 'titles') + ' across ' + plural(t.daysWatched, 'day', 'days');
-        var counts = [
-          [num(t.movies), t.movies === 1 ? 'movie' : 'movies'],
-          [num(t.episodes), t.episodes === 1 ? 'episode' : 'episodes'],
-          [num(t.plays), t.plays === 1 ? 'play' : 'plays']
-        ];
-        if (fmt === 'story') {
-          var y = bigNumber(ctx, r, hv.value, hv.unit, theme, sub);
-          chips(ctx, r, y + 60 * r.s, counts, theme);
-          // Month by month strip fills the rest of the card.
-          var top = y + 60 * r.s + 150 * r.s + 110 * r.s;
-          var months = st.months || [];
-          if (months.length === 12 && r.y + r.h - top > 220 * r.s) {
-            var hi = months.indexOf(Math.max.apply(null, months));
-            label(ctx, 'Month by month', r.x, top, 24 * r.s, 'rgba(255,255,255,0.5)');
-            columns(ctx, { x: r.x, y: top + 40 * r.s, w: r.w, h: r.y + r.h - top - 40 * r.s, s: r.s },
-              months, MONTHS.map(function (m) { return m.charAt(0); }), hi, theme);
+    if (t.minutes) {
+      cards.push({
+        id: 'time', title: 'Time watched',
+        kicker: we ? 'Together we watched' : 'This year I watched',
+        headline: null,
+        images: [],
+        content: function (ctx, r, imgs, theme, fmt) {
+          var sub = plural(t.titles, 'title', 'titles') + ' across ' + plural(t.daysWatched, 'day', 'days');
+          if (st.previousYear && st.previousYear.minutes > 0) {
+            var pc = st.previousYear.percentChange;
+            sub += ' · ' + (pc === 0 ? 'Same as ' : (pc > 0 ? '+' + pc + '% vs ' : pc + '% vs ')) + st.previousYear.year;
           }
-        } else {
-          bigNumber(ctx, { x: r.x, y: r.y, w: r.w * 0.5, h: r.h, s: r.s }, hv.value, hv.unit, theme, sub);
-          var cx = r.x + r.w * 0.55, cw = r.w * 0.45, gap = 16 * r.s;
-          chips(ctx, { x: cx, w: cw, s: r.s }, r.y + 10 * r.s, [[num(t.titles), t.titles === 1 ? 'title' : 'titles'], [num(t.daysWatched), t.daysWatched === 1 ? 'day' : 'days']], theme);
-          chips(ctx, { x: cx, w: cw, s: r.s }, r.y + 10 * r.s + 150 * r.s + gap, counts.slice(0, 2), theme);
+          var counts = [
+            [num(t.movies), t.movies === 1 ? 'movie' : 'movies'],
+            [num(t.episodes), t.episodes === 1 ? 'episode' : 'episodes'],
+            [num(t.plays), t.plays === 1 ? 'play' : 'plays']
+          ];
+          if (fmt === 'story') {
+            var y = bigNumber(ctx, r, hv.value, hv.unit, theme, sub);
+            chips(ctx, r, y + 60 * r.s, counts, theme);
+            // Month by month strip fills the rest of the card.
+            var top = y + 60 * r.s + 150 * r.s + 110 * r.s;
+            var months = st.months || [];
+            if (months.length === 12 && r.y + r.h - top > 220 * r.s) {
+              var hi = months.indexOf(Math.max.apply(null, months));
+              label(ctx, 'Month by month', r.x, top, 24 * r.s, 'rgba(255,255,255,0.5)');
+              columns(ctx, { x: r.x, y: top + 40 * r.s, w: r.w, h: r.y + r.h - top - 40 * r.s, s: r.s },
+                months, MONTHS.map(function (m) { return m.charAt(0); }), hi, theme);
+            }
+          } else {
+            bigNumber(ctx, { x: r.x, y: r.y, w: r.w * 0.5, h: r.h, s: r.s }, hv.value, hv.unit, theme, sub);
+            var cx = r.x + r.w * 0.55, cw = r.w * 0.45, gap = 16 * r.s;
+            chips(ctx, { x: cx, w: cw, s: r.s }, r.y + 10 * r.s, [[num(t.titles), t.titles === 1 ? 'title' : 'titles'], [num(t.daysWatched), t.daysWatched === 1 ? 'day' : 'days']], theme);
+            chips(ctx, { x: cx, w: cw, s: r.s }, r.y + 10 * r.s + 150 * r.s + gap, counts.slice(0, 2), theme);
+          }
         }
-      }
-    });
+      });
+    }
 
     if (st.topMovies && st.topMovies.length) {
       var mv = st.topMovies.slice(0, 5);
@@ -526,6 +533,112 @@
       });
     }
 
+    var hrs = st.hours || [];
+    if (t.minutes && hrs.length === 24 && Math.max.apply(null, hrs) > 0) {
+      var ordered = [];
+      var totalHrs = 0;
+      for (var h = 0; h < 24; h++) {
+        var v = hrs[h] || 0;
+        ordered.push(v);
+        totalHrs += v;
+      }
+
+      // 5 time-of-day windows
+      var earlyBird = (hrs[5] || 0) + (hrs[6] || 0) + (hrs[7] || 0) + (hrs[8] || 0) + (hrs[9] || 0);
+      var lunchBreaker = (hrs[10] || 0) + (hrs[11] || 0) + (hrs[12] || 0) + (hrs[13] || 0);
+      var afternoonUnwinder = (hrs[14] || 0) + (hrs[15] || 0) + (hrs[16] || 0) + (hrs[17] || 0);
+      var eveningUnwinder = (hrs[18] || 0) + (hrs[19] || 0) + (hrs[20] || 0) + (hrs[21] || 0) + (hrs[22] || 0);
+      var vampire = (hrs[23] || 0) + (hrs[0] || 0) + (hrs[1] || 0) + (hrs[2] || 0) + (hrs[3] || 0) + (hrs[4] || 0);
+      var buckets = [
+        [earlyBird, 'Early Bird'],
+        [lunchBreaker, 'Lunch Breaker'],
+        [afternoonUnwinder, 'Afternoon Unwinder'],
+        [eveningUnwinder, 'Evening Unwinder'],
+        [vampire, 'Vampire']
+      ].sort(function (a, b) { return b[0] - a[0]; });
+
+      // Shortest contiguous window (wrapping midnight) covering at least 1/3 of watch time
+      var target = totalHrs / 3;
+      var bestStart = 0, bestLen = 24, bestSum = totalHrs;
+      for (var stIdx = 0; stIdx < 24; stIdx++) {
+        var acc = 0;
+        for (var len = 1; len <= 24; len++) {
+          acc += ordered[(stIdx + len - 1) % 24];
+          if (acc >= target) {
+            if (len < bestLen || (len === bestLen && acc > bestSum)) {
+              bestStart = stIdx;
+              bestLen = len;
+              bestSum = acc;
+            }
+            break;
+          }
+        }
+      }
+      function fmtHour12(h24) {
+        var mod = ((h24 % 24) + 24) % 24;
+        var suffix = mod < 12 ? ' AM' : ' PM';
+        var h12 = mod % 12 || 12;
+        return h12 + suffix;
+      }
+      var peakRange = fmtHour12(bestStart) + ' – ' + fmtHour12(bestStart + bestLen);
+      var peakPct = Math.round((bestSum / totalHrs) * 100) + '% of ' + (we ? 'watch time' : 'your watch time');
+      var peakIdx = ordered.indexOf(Math.max.apply(null, ordered));
+
+      cards.push({
+        id: 'timeofday', title: 'Time of day',
+        kicker: 'Watching rhythm',
+        headline: buckets[0][1],
+        images: [],
+        content: function (ctx, r, imgs, theme, fmt) {
+          // Peak range chip at the top, above the graph
+          chips(ctx, r, r.y, [[peakRange, peakPct]], theme);
+          var chipGap = (fmt === 'wide' ? 28 : 48) * r.s;
+          var chartY = r.y + 150 * r.s + chipGap;
+          var chartH = r.y + r.h - chartY;
+          var labelSize = 60 * r.s;
+          var labelH = labelSize + 24 * r.s;
+          var maxH = Math.max(40 * r.s, chartH - labelH);
+          var n = 24, gap = r.w * 0.018;
+          var cw = (r.w - gap * (n - 1)) / n;
+          var max = Math.max.apply(null, ordered) || 1;
+          ordered.forEach(function (val, i) {
+            var x = r.x + i * (cw + gap);
+            var bh = Math.max(cw * 0.5, maxH * val / max);
+            var by = chartY + maxH - bh;
+            roundRect(ctx, x, by, cw, bh, Math.min(cw / 2, 22 * r.s));
+            var inPeak = ((i - bestStart + 24) % 24) < bestLen;
+            ctx.fillStyle = i === peakIdx
+              ? grad(ctx, x, by, 0, bh, theme[1], theme[0])
+              : (inPeak ? rgba(theme[1], 0.45) : (val ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.06)'));
+            if (i === peakIdx) {
+              ctx.save();
+              ctx.shadowColor = rgba(theme[0], 0.6);
+              ctx.shadowBlur = 40 * r.s;
+              ctx.fill();
+              ctx.restore();
+            } else {
+              ctx.fill();
+            }
+          });
+
+          // Large 12-hour axis labels starting at 12a (no trailing 12a)
+          var ticks = [
+            [0, '12a'], [4, '4a'], [8, '8a'], [12, '12p'], [16, '4p'], [20, '8p']
+          ];
+          ctx.font = font(700, labelSize);
+          ctx.fillStyle = 'rgba(255,255,255,0.72)';
+          var ly = chartY + chartH - 8 * r.s;
+          ticks.forEach(function (tk) {
+            var idx = tk[0];
+            var tx = idx === 0 ? r.x : r.x + idx * (cw + gap) + cw / 2;
+            ctx.textAlign = idx === 0 ? 'left' : 'center';
+            ctx.fillText(tk[1], tx, ly);
+          });
+          ctx.textAlign = 'left';
+        }
+      });
+    }
+
     var users = (st.users || []).filter(function (u) { return u.minutes > 0; });
     if (we && users.length >= 2) {
       var top = users.slice(0, 5);
@@ -569,58 +682,118 @@
       });
     }
 
-    // Summary card: the one people post.
-    var tm = st.topMovies && st.topMovies[0], ts = st.topShows && st.topShows[0], tg = st.topGenres && st.topGenres[0];
-    cards.push({
-      id: 'summary', title: 'Summary',
-      kicker: (we ? 'Our ' : 'My ') + info.year + ' Wrapped',
-      headline: null,
-      images: [ts && ts.imageId, tm && tm.imageId],
-      content: function (ctx, r, imgs, theme, fmt) {
-        var y = r.y;
-        var posters = [[ts, imgs[0]], [tm, imgs[1]]].filter(function (p) { return p[0]; });
-        var cellH = fmt === 'story' ? 190 * r.s : 170 * r.s;
-        var area = fmt === 'story' ? { x: r.x, y: r.y, w: r.w, h: Math.min(620 * r.s, r.h - 80 * r.s - 3 * cellH) } : r.side;
-        if (area && posters.length) {
-          var gap = 30 * r.s, ph = Math.min(area.h, (area.w - gap) / 2 * 1.5), pw = ph / 1.5;
-          var total = posters.length * pw + (posters.length - 1) * gap;
-          var py = area.y + (area.h - ph) / 2;
-          posters.forEach(function (p, i) {
-            var x = area.x + (area.w - total) / 2 + i * (pw + gap);
-            ctx.save();
-            ctx.translate(x + pw / 2, py + ph / 2);
-            ctx.rotate((i ? 1 : -1) * (posters.length > 1 ? 0.045 : 0));
-            ctx.shadowColor = 'rgba(0,0,0,0.6)';
-            ctx.shadowBlur = 50 * r.s;
-            drawPoster(ctx, p[1], -pw / 2, -ph / 2, pw, ph, 22 * r.s, p[0].name, theme);
-            ctx.restore();
-          });
-          if (fmt === 'story') y += ph + 80 * r.s;
+    if (hasAudio) {
+      var au = st.audio;
+      var ah = hoursValue(au.minutes);
+      var tracks = (au.topTracks || []).slice(0, 5);
+      cards.push({
+        id: 'audio', title: 'Music',
+        kicker: we ? 'Together we listened to' : 'This year I listened to',
+        headline: ah.value + ' ' + ah.unit + ' of music',
+        images: tracks.map(function (tr) { return tr.imageId; }),
+        content: function (ctx, r, imgs, theme, fmt) {
+          var list = fmt === 'wide' ? tracks.slice(0, 3) : tracks;
+          if (list.length) {
+            titleRows(ctx, r, list, imgs, theme, function (tr) {
+              return plural(tr.plays, 'play', 'plays') + ' · ' + duration(tr.minutes);
+            });
+          } else {
+            chips(ctx, r, r.y, [[num(au.plays), 'plays'], [num(au.tracks), 'tracks']], theme);
+          }
         }
-        var cells = [
-          ['Time watched', hv.value + ' ' + hv.unit],
-          ['Titles', num(t.titles)],
-          ['Top show', ts ? ts.name : 'None yet'],
-          ['Top movie', tm ? tm.name : 'None yet'],
-          ['Top genre', tg ? tg.name : 'A bit of everything'],
-          ['Busiest month', st.busiestMonth ? MONTHS[st.busiestMonth.month - 1] : 'None yet']
-        ];
-        var cols = 2, gx = 40 * r.s;
-        var cw = (r.w - gx) / cols;
-        var rows = Math.ceil(cells.length / cols);
-        var ch = Math.min((r.y + r.h - y) / rows, cellH);
-        cells.forEach(function (c, i) {
-          var cx = r.x + (i % cols) * (cw + gx), cy = y + Math.floor(i / cols) * ch;
-          label(ctx, c[0], cx, cy + 30 * r.s, 22 * r.s, i < 2 ? theme[1] : 'rgba(255,255,255,0.5)');
-          var big = i < 2;
-          var size = fitSize(ctx, c[1], 850, (big ? 62 : 46) * r.s, cw);
-          var lines = big ? { lines: [c[1]], size: size } : fitLines(ctx, c[1], 800, 46 * r.s, 30 * r.s, cw, 2);
-          ctx.fillStyle = big ? grad(ctx, cx, cy, cw, 0, '#ffffff', theme[1]) : '#fff';
-          ctx.font = font(big ? 900 : 800, lines.size);
-          lines.lines.forEach(function (l, k) { ctx.fillText(l, cx, cy + 30 * r.s + lines.size * 1.15 * (k + 1)); });
+      });
+
+      var artists = (au.topArtists || []).slice(0, 5);
+      if (artists.length) {
+        cards.push({
+          id: 'artists', title: 'Top artists',
+          kicker: 'Artists & composers',
+          headline: artists.length > 1
+            ? artists[0].name + ' topped ' + (we ? 'our' : 'my') + ' playlist'
+            : 'Most listened: ' + artists[0].name,
+          images: artists.map(function (a) { return a.imageId; }),
+          content: function (ctx, r, imgs, theme, fmt) {
+            var list = fmt === 'wide' ? artists.slice(0, 3) : artists;
+            titleRows(ctx, r, list, imgs, theme, function (a) {
+              return plural(a.plays, 'play', 'plays') + ' · ' + duration(a.minutes);
+            });
+          }
         });
       }
-    });
+
+      var albums = (au.topAlbums || []).slice(0, 5);
+      if (albums.length) {
+        cards.push({
+          id: 'albums', title: 'Top albums',
+          kicker: 'Top albums',
+          headline: albums.length > 1
+            ? albums[0].name + ' was on repeat'
+            : 'Album of the year: ' + albums[0].name,
+          images: albums.map(function (a) { return a.imageId; }),
+          content: function (ctx, r, imgs, theme, fmt) {
+            var list = fmt === 'wide' ? albums.slice(0, 3) : albums;
+            titleRows(ctx, r, list, imgs, theme, function (a) {
+              return plural(a.plays, 'play', 'plays') + ' · ' + duration(a.minutes);
+            });
+          }
+        });
+      }
+    }
+
+    // Summary card: the one people post.
+    if (t.minutes) {
+      var tm = st.topMovies && st.topMovies[0], ts = st.topShows && st.topShows[0], tg = st.topGenres && st.topGenres[0];
+      cards.push({
+        id: 'summary', title: 'Summary',
+        kicker: (we ? 'Our ' : 'My ') + info.year + ' Wrapped',
+        headline: null,
+        images: [ts && ts.imageId, tm && tm.imageId],
+        content: function (ctx, r, imgs, theme, fmt) {
+          var y = r.y;
+          var posters = [[ts, imgs[0]], [tm, imgs[1]]].filter(function (p) { return p[0]; });
+          var cellH = fmt === 'story' ? 190 * r.s : 170 * r.s;
+          var area = fmt === 'story' ? { x: r.x, y: r.y, w: r.w, h: Math.min(620 * r.s, r.h - 80 * r.s - 3 * cellH) } : r.side;
+          if (area && posters.length) {
+            var gap = 30 * r.s, ph = Math.min(area.h, (area.w - gap) / 2 * 1.5), pw = ph / 1.5;
+            var total = posters.length * pw + (posters.length - 1) * gap;
+            var py = area.y + (area.h - ph) / 2;
+            posters.forEach(function (p, i) {
+              var x = area.x + (area.w - total) / 2 + i * (pw + gap);
+              ctx.save();
+              ctx.translate(x + pw / 2, py + ph / 2);
+              ctx.rotate((i ? 1 : -1) * (posters.length > 1 ? 0.045 : 0));
+              ctx.shadowColor = 'rgba(0,0,0,0.6)';
+              ctx.shadowBlur = 50 * r.s;
+              drawPoster(ctx, p[1], -pw / 2, -ph / 2, pw, ph, 22 * r.s, p[0].name, theme);
+              ctx.restore();
+            });
+            if (fmt === 'story') y += ph + 80 * r.s;
+          }
+          var cells = [
+            ['Time watched', hv.value + ' ' + hv.unit],
+            ['Titles', num(t.titles)],
+            ['Top show', ts ? ts.name : 'None yet'],
+            ['Top movie', tm ? tm.name : 'None yet'],
+            ['Top genre', tg ? tg.name : 'A bit of everything'],
+            ['Busiest month', st.busiestMonth ? MONTHS[st.busiestMonth.month - 1] : 'None yet']
+          ];
+          var cols = 2, gx = 40 * r.s;
+          var cw = (r.w - gx) / cols;
+          var rows = Math.ceil(cells.length / cols);
+          var ch = Math.min((r.y + r.h - y) / rows, cellH);
+          cells.forEach(function (c, i) {
+            var cx = r.x + (i % cols) * (cw + gx), cy = y + Math.floor(i / cols) * ch;
+            label(ctx, c[0], cx, cy + 30 * r.s, 22 * r.s, i < 2 ? theme[1] : 'rgba(255,255,255,0.5)');
+            var big = i < 2;
+            var size = fitSize(ctx, c[1], 850, (big ? 62 : 46) * r.s, cw);
+            var lines = big ? { lines: [c[1]], size: size } : fitLines(ctx, c[1], 800, 46 * r.s, 30 * r.s, cw, 2);
+            ctx.fillStyle = big ? grad(ctx, cx, cy, cw, 0, '#ffffff', theme[1]) : '#fff';
+            ctx.font = font(big ? 900 : 800, lines.size);
+            lines.lines.forEach(function (l, k) { ctx.fillText(l, cx, cy + 30 * r.s + lines.size * 1.15 * (k + 1)); });
+          });
+        }
+      });
+    }
 
     cards.forEach(function (c, i) { c.theme = THEMES[i % THEMES.length]; c.seed = i; });
     return cards;

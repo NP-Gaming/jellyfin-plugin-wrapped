@@ -40,6 +40,9 @@ public sealed class WrappedStats
     /// <summary>Gets or sets minutes watched per weekday, Sunday first.</summary>
     public int[] Weekdays { get; set; } = new int[7];
 
+    /// <summary>Gets or sets minutes watched per hour of day, 0 (midnight) to 23 (11 PM).</summary>
+    public int[] Hours { get; set; } = new int[24];
+
     public MonthStat? BusiestMonth { get; set; }
 
     public DayStat? BingeDay { get; set; }
@@ -47,6 +50,12 @@ public sealed class WrappedStats
     public PlayMoment? First { get; set; }
 
     public PlayMoment? Last { get; set; }
+
+    public AudioStats? Audio { get; set; }
+
+    public List<DeviceStat> Devices { get; set; } = new();
+
+    public YearComparison? PreviousYear { get; set; }
 
     public List<UserTotal> Users { get; set; } = new();
 }
@@ -104,6 +113,29 @@ public sealed class GenreStat
     public double Share { get; set; }
 }
 
+public sealed class DeviceStat
+{
+    public string Name { get; set; } = string.Empty;
+
+    public int Minutes { get; set; }
+
+    public int Plays { get; set; }
+
+    /// <summary>Gets or sets the share of all device time, 0 to 1.</summary>
+    public double Share { get; set; }
+}
+
+public sealed class YearComparison
+{
+    public int Year { get; set; }
+
+    public int Minutes { get; set; }
+
+    public int DeltaMinutes { get; set; }
+
+    public int PercentChange { get; set; }
+}
+
 public sealed class MonthStat
 {
     /// <summary>Gets or sets the month, 1 to 12.</summary>
@@ -136,6 +168,21 @@ public sealed class PlayMoment
     public string Date { get; set; } = string.Empty;
 
     public string? ImageId { get; set; }
+}
+
+public sealed class AudioStats
+{
+    public int Minutes { get; set; }
+
+    public int Plays { get; set; }
+
+    public int Tracks { get; set; }
+
+    public List<TitleStat> TopTracks { get; set; } = new();
+
+    public List<TitleStat> TopArtists { get; set; } = new();
+
+    public List<TitleStat> TopAlbums { get; set; } = new();
 }
 
 public sealed class UserTotal

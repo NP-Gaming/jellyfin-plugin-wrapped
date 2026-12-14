@@ -10,8 +10,8 @@
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <RootNamespace>Jellyfin.Plugin.Wrapped</RootNamespace>
     <AssemblyName>Jellyfin.Plugin.Wrapped</AssemblyName>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
