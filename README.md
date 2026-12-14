@@ -36,7 +36,7 @@ A year in review for your Jellyfin server. Every user gets their own year, admin
 1. In Jellyfin, open **Dashboard > Plugins > Repositories** and add a repository with this URL:
 
    ```
-   https://raw.githubusercontent.com/loponai/jellyfin-plugin-wrapped/main/manifest.json
+   https://raw.githubusercontent.com/NP-Gaming/jellyfin-plugin-wrapped/main/manifest.json
    ```
 2. Open **Catalog**, find **Wrapped** and install it.
 3. Restart Jellyfin.
