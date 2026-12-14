@@ -1,7 +1,7 @@
 ---
 name: "Wrapped"
 guid: "129f5b55-3254-45f8-8004-ace44485df26"
-version: "1.0.0.0"
+version: "1.1.0.0"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "A year in review for your Jellyfin server"
