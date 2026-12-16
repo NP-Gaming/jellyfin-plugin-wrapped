@@ -1,14 +1,13 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Wrapped.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 
 namespace Jellyfin.Plugin.Wrapped.Data;
 
@@ -82,27 +81,38 @@ public sealed class PluginPagesIntegration : IHostedService
                     return;
                 }
 
-                // Plugin Pages v3+ expects a JObject describing the page entry.
-                var payload = new JObject
-                {
-                    ["Id"] = PageId,
-                    ["Name"] = "Wrapped",
-                    ["DisplayText"] = "Wrapped",
-                    ["Url"] = "/Wrapped/Web/",
-                    ["Icon"] = "auto_awesome",
-                    ["Version"] = 3
-                };
-
-                // Convert payload to the target parameter type if Plugin Pages loaded its own JObject type.
                 var paramType = registerMethod.GetParameters().FirstOrDefault()?.ParameterType;
-                object arg = payload;
-                if (paramType is not null && paramType != typeof(JObject))
+                if (paramType is null)
                 {
-                    var parseMethod = paramType.GetMethod("Parse", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
-                    if (parseMethod is not null)
-                    {
-                        arg = parseMethod.Invoke(null, new object[] { payload.ToString() })!;
-                    }
+                    _logger.LogWarning("RegisterPluginPage parameter type could not be determined.");
+                    return;
+                }
+
+                var payloadJson = JsonSerializer.Serialize(new
+                {
+                    Id = PageId,
+                    Name = "Wrapped",
+                    DisplayText = "Wrapped",
+                    Url = "/Wrapped/Web/",
+                    Icon = "auto_awesome",
+                    Version = 3
+                });
+
+                object? arg = null;
+                var parseMethod = paramType.GetMethod("Parse", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
+                if (parseMethod is not null)
+                {
+                    arg = parseMethod.Invoke(null, new object[] { payloadJson });
+                }
+                else
+                {
+                    arg = JsonSerializer.Deserialize(payloadJson, paramType);
+                }
+
+                if (arg is null)
+                {
+                    _logger.LogWarning("Could not construct Plugin Pages registration payload for parameter type {Type}.", paramType.FullName);
+                    return;
                 }
 
                 registerMethod.Invoke(managerInstance, new[] { arg });
