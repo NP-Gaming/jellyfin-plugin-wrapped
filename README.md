@@ -50,10 +50,15 @@ To install by hand instead, unzip the release for your Jellyfin version into a f
 
 ## Open it
 
-* Administrators: **Dashboard > Wrapped** has the settings, a preview and an **Open Wrapped** button.
-* Everyone: Wrapped lives at `https://your.server/Wrapped/Web/`. Users who are signed in to the Jellyfin web app are signed in to Wrapped too.
+### Primary: Plugin Pages (v3+) (Recommended)
 
-To give every user a link in the side menu, add this to the web client's `config.json` (in the `jellyfin-web` folder, or `/jellyfin/jellyfin-web/config.json` in the official Docker image):
+If you have the **Plugin Pages** (v3+) plugin installed, Wrapped automatically registers itself on startup and appears right in every user's navigation / profile menu—no manual file edits required. You can toggle this behavior anytime in **Dashboard > Wrapped**.
+
+### Manual alternatives
+
+* **Direct URL:** Every signed in user can open Wrapped at `https://your.server/Wrapped/Web/`. Users who are signed in to the Jellyfin web app are signed in to Wrapped too.
+* **Administrators:** **Dashboard > Wrapped** has the settings, a live preview, and an **Open Wrapped** button.
+* **Web client `config.json`:** If you do not use Plugin Pages and want a link in everyone's side menu, add this to the web client's `config.json` (in the `jellyfin-web` folder, or `/jellyfin/jellyfin-web/config.json` in the official Docker image):
 
 ```json
 "menuLinks": [

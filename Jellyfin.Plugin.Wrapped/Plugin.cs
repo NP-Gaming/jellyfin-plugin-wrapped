@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Jellyfin.Plugin.Wrapped.Configuration;
+using Jellyfin.Plugin.Wrapped.Data;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
@@ -24,6 +25,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
+        ConfigurationChanged += (_, _) => PagesIntegration?.SyncRegistration();
     }
 
     /// <inheritdoc />
@@ -37,6 +39,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     /// <summary>Gets the running instance.</summary>
     public static Plugin? Instance { get; private set; }
+
+    /// <summary>Gets or sets the Plugin Pages integration helper.</summary>
+    internal static PluginPagesIntegration? PagesIntegration { get; set; }
 
     /// <inheritdoc />
     public IEnumerable<PluginPageInfo> GetPages()

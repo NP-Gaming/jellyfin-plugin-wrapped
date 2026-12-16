@@ -17,6 +17,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PlayHistoryStore>();
         serviceCollection.AddSingleton<PlaybackReportingReader>();
         serviceCollection.AddSingleton<WrappedStatsService>();
+        serviceCollection.AddSingleton<PluginPagesIntegration>(sp =>
+        {
+            var integration = ActivatorUtilities.CreateInstance<PluginPagesIntegration>(sp);
+            Plugin.PagesIntegration = integration;
+            return integration;
+        });
         serviceCollection.AddHostedService<PlaybackRecorder>();
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<PluginPagesIntegration>());
     }
 }

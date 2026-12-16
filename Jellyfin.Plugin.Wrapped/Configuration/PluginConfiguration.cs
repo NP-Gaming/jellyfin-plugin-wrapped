@@ -18,10 +18,13 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Gets or sets a value indicating whether Wrapped records its own play history from now on.</summary>
     public bool RecordPlayback { get; set; } = true;
-	
-	/// <summary>Gets or sets the minimum percentage of an item's runtime required to count a play (0-100).</summary>
-	public int MinPlayPercent { get; set; } = 10;
 
-	/// <summary>Gets or sets a value indicating whether absurdly long play durations are capped.</summary>
-	public bool EnableDurationCap { get; set; } = true;
+    /// <summary>Gets or sets the minimum percentage of an item's runtime required to count a play (0-100).</summary>
+    public int MinPlayPercent { get; set; } = 10;
+
+    /// <summary>Gets or sets a value indicating whether absurdly long play durations are capped.</summary>
+    public bool EnableDurationCap { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether Wrapped registers itself in the Jellyfin Plugin Pages menu when installed.</summary>
+    public bool EnablePluginPages { get; set; } = true;
 }
