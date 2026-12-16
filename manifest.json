@@ -13,7 +13,7 @@
         "changelog": "Configurable duration cap and minimum playtime filter, missing-duration library fallback with name lookup, Music section (top tracks, artists & composers, top albums), Time of Day rhythm card, year-over-year comparison, Download All button, and 1-hour stats cache.",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/NP-Gaming/jellyfin-plugin-wrapped/releases/download/Release/wrapped_12.0.0.0_1.1.0.0.zip",
-        "checksum": "736f43d2d8de8771630def0447a8c8ec",
+        "checksum": "9de44bf1f18309b791717a16fbb1d226",
         "timestamp": "2026-12-14T23:11:00Z"
       },
       {
@@ -21,7 +21,7 @@
         "changelog": "Configurable duration cap and minimum playtime filter, missing-duration library fallback with name lookup, Music section (top tracks, artists & composers, top albums), Time of Day rhythm card, year-over-year comparison, Download All button, and 1-hour stats cache. Built for Jellyfin 10.11.",
         "targetAbi": "10.11.0.0",
         "sourceUrl": "https://github.com/NP-Gaming/jellyfin-plugin-wrapped/releases/download/Release/wrapped_10.11.0.0_1.1.0.0.zip",
-        "checksum": "6ed47ab5842eb2dfc316f2ea14a68020",
+        "checksum": "c1aafc0aaeac87a778aa6480eb012614",
         "timestamp": "2026-12-14T23:11:00Z"
       },
       {
