@@ -41,12 +41,12 @@ A year in review for your Jellyfin server. Every user gets their own year, admin
 2. Open **Catalog**, find **Wrapped** and install it.
 3. Restart Jellyfin.
 
-To install by hand instead, unzip the release for your Jellyfin version into a folder named `Wrapped_1.1.0.0` inside your server's `plugins` folder and restart.
+To install by hand instead, unzip the release for your Jellyfin version into a folder named `Wrapped_1.1.0.1` inside your server's `plugins` folder and restart.
 
 | Jellyfin | Release |
 |---|---|
-| 12.x | `wrapped_12.0.0.0_1.1.0.0.zip` |
-| 10.11 | `wrapped_10.11.0.0_1.1.0.0.zip` |
+| 12.x | `wrapped_12.0.0.0_1.1.0.1.zip` |
+| 10.11 | `wrapped_10.11.0.0_1.1.0.1.zip` |
 
 ## Open it
 
